@@ -1,42 +1,58 @@
 #!/usr/bin/env python3
-"""news-image-20261204: sum up Friday 4 December 2026's world news in one image.
+"""news-image-20261204 entrypoint.
 
-The entry is a newspaper front page composed from four editorial
-illustrations drawn for the day's stories (see build_frontpage.py):
-Iran vows to break the US naval blockade on its oil in the Strait of
-Hormuz; a Russian strike hits a Kyiv shopping mall, killing four; Kim
-Jong Un ends his state visit to China; Nvidia's Jensen Huang is grilled
-by the US Senate over China chip-export rules. A ticker carries more
-stories of the day. The finished image ships in this repository as
-entry.png; this program copies it, byte for byte, to the output
-directory, so both runs write identical bytes. Standard library only,
-no network.
+Ships the finished front page (entry.png, built by build_frontpage.py)
+to the grader's output directory. The gate is at most 1 MiB and at most
+1024x1024 pixels; the program checks both before copying, then checks
+the copy byte for byte so the two grading runs see identical bytes.
+Pillow is used only to read the image size for the gate check; the
+copy itself is plain file IO. No network.
 """
-import os
+
 import shutil
 import sys
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCE = os.path.join(HERE, "entry.png")
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE / "entry.png"
 
-# The gate allows at most 1 MiB (1048576 bytes) and 1024x1024 pixels.
-MAX_BYTES = 1048576
-MAX_DIM = 1024
+BYTE_LIMIT = 1_048_576
+SIDE_LIMIT = 1024
+
+
+def check_gate():
+    """Fail loudly if the front page breaks the size gate."""
+    from PIL import Image
+
+    size = SOURCE.stat().st_size
+    if size > BYTE_LIMIT:
+        raise SystemExit("entry.png is %d bytes, over the %d byte gate"
+                         % (size, BYTE_LIMIT))
+    with Image.open(SOURCE) as pic:
+        w, h = pic.size
+    if w > SIDE_LIMIT or h > SIDE_LIMIT:
+        raise SystemExit("entry.png is %dx%d, over the %dx%d gate"
+                         % (w, h, SIDE_LIMIT, SIDE_LIMIT))
+    return size
+
+
+def copy_entry():
+    """Copy entry.png to the output directory and verify the copy."""
+    out_dir = Path(__import__("os").environ.get("MAKEFUN_OUTPUT_DIR",
+                                                "/output"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dest = out_dir / "entry.png"
+    shutil.copyfile(SOURCE, dest)
+    dest.chmod(0o644)
+    if dest.read_bytes() != SOURCE.read_bytes():
+        raise SystemExit("copied entry.png differs from the original")
+    return dest
 
 
 def main():
-    size = os.path.getsize(SOURCE)
-    if size > MAX_BYTES:
-        print(f"entry.png is {size} bytes, over the {MAX_BYTES} byte gate limit",
-              file=sys.stderr)
-        return 1
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    dest = os.path.join(out_dir, "entry.png")
-    shutil.copyfile(SOURCE, dest)
-    os.chmod(dest, 0o644)
-    size = os.path.getsize(dest)
-    print(f"wrote {dest} ({size} bytes)")
+    size = check_gate()
+    dest = copy_entry()
+    print("wrote %s (%d bytes)" % (dest, size))
     return 0
 
 
