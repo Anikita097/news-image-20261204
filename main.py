@@ -5,11 +5,12 @@ Ships the finished front page (entry.png, built by build_frontpage.py)
 to the grader's output directory. The gate is at most 1 MiB and at most
 1024x1024 pixels; the program checks both before copying, then checks
 the copy byte for byte so the two grading runs see identical bytes.
-Pillow is used only to read the image size for the gate check; the
-copy itself is plain file IO. No network.
+Standard library only: the image size is read from the PNG IHDR bytes,
+never through Pillow, because the grader installs nothing.
 """
 
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -19,20 +20,32 @@ SOURCE = HERE / "entry.png"
 BYTE_LIMIT = 1_048_576
 SIDE_LIMIT = 1024
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_dimensions(data):
+    """Read width/height from a PNG's IHDR chunk (stdlib only).
+
+    The grader runs with the standard library alone, so no Pillow here:
+    bytes 16..24 of a PNG are the IHDR width and height, big-endian.
+    """
+    if len(data) < 24 or data[:8] != PNG_SIGNATURE:
+        raise SystemExit("entry.png is not a PNG file")
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
 
 def check_gate():
     """Fail loudly if the front page breaks the size gate."""
-    from PIL import Image
-
-    size = SOURCE.stat().st_size
+    data = SOURCE.read_bytes()
+    size = len(data)
     if size > BYTE_LIMIT:
         raise SystemExit("entry.png is %d bytes, over the %d byte gate"
                          % (size, BYTE_LIMIT))
-    with Image.open(SOURCE) as pic:
-        w, h = pic.size
-    if w > SIDE_LIMIT or h > SIDE_LIMIT:
+    width, height = png_dimensions(data)
+    if width > SIDE_LIMIT or height > SIDE_LIMIT:
         raise SystemExit("entry.png is %dx%d, over the %dx%d gate"
-                         % (w, h, SIDE_LIMIT, SIDE_LIMIT))
+                         % (width, height, SIDE_LIMIT, SIDE_LIMIT))
     return size
 
 
